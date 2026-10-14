@@ -87,6 +87,7 @@ set(TEST_SOURCES
   tests/test_repetition.cpp
   tests/test_unborderedEnumeration.cpp
   tests/test_SA_LCP.cpp
+  tests/test_uniform_enumeration.cpp
 )
 
 file(GLOB_RECURSE FORMAT_SOURCES CONFIGURE_DEPENDS
@@ -156,6 +157,13 @@ add_unbordered_executable(lz_stack_constants benchmarks/lz_stack_constants.cpp)
 add_unbordered_executable(lz_stack_implicit_large benchmarks/lz_stack_implicit_large.cpp)
 add_unbordered_executable(lz_factorial_implicit benchmarks/lz_factorial_implicit.cpp)
 add_unbordered_executable(lz_factorial_generated benchmarks/lz_factorial_generated.cpp)
+add_unbordered_executable(uniform_full_enumeration benchmarks/uniform_full_enumeration.cpp)
+add_unbordered_executable(uniform_full_inline benchmarks/uniform_full_enumeration.cpp)
+target_compile_definitions(uniform_full_inline PRIVATE ENUM_INLINE_OUTPUT)
+if(WIN32)
+  target_link_libraries(uniform_full_enumeration PRIVATE psapi)
+  target_link_libraries(uniform_full_inline PRIVATE psapi)
+endif()
 target_compile_definitions(enum_ablate PRIVATE BENCH_ABLATE)
 
 if(UNBORDERED_SAMPLING_PROFILE)

@@ -78,6 +78,18 @@ Two initially contaminated cells were rerun; the superseded raw CSV and
 measurements. Reanalyze an archive only if intentionally regenerating its
 reports; use a separate output directory for new measurements.
 
+## Complete fixed-length enumeration without SA or LZ
+
+The uniform first-mismatch experiment processes a complete consecutive Duval
+traversal, including intermediate shorter-root states, and emits only words of
+exactly length n. It compares the new O(n²)-workspace method with streamed
+Nielsen, no-LCP + shared crossing, and KKP3 stack + shared crossing. Full native
+outputs are copied to a bounded RAM buffer inside timing; parents are not sampled.
+
+See the [protocol and build instructions](README_uniform_full_enumeration.md)
+and [recorded results](results/uniform_full_2026-10-14/report.md). The capacity
+search reports a stated time budget rather than an absolute maximum n.
+
 ## Earlier experiments
 
 | Runner | Scope | Recorded results |

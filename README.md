@@ -25,6 +25,8 @@ installation of libsais or GoogleTest is required.
 - `src/run_structure/repetition.*`: rotation classification and the LZ Master,
   Main-Lorentz, Lyndon-tree, NSS, and sparse-transition backends.
 - `src/string_utils/`: KMP, Nielsen recognition, suffix-array, and LZ parsing helpers.
+- `src/uniform_enumeration.h`: experimental exact-length enumeration with persistent
+  first-mismatch certificates, O(n²) workspace, and no SA/LZ/runs dependency.
 - `tests/`: correctness checks, including exhaustive and randomized cross-checks.
 - `benchmarks/`: fixed-input benchmark executables, runners, profiling helpers, and reports.
 
@@ -87,3 +89,7 @@ generation-inclusive measurements through n = 2^24 are indexed in
 [benchmarks/README.md](benchmarks/README.md). These experiments expose the
 original, no-LCP linked-list, and no-LCP KKP3 stack parsers, each with separate
 or shared boundary crossing. They do not change the default automatic backend.
+
+The [uniform full-enumeration experiment](benchmarks/README_uniform_full_enumeration.md)
+compares the new certificate method, streamed Nielsen, and the optimized LZ
+backends on complete exact-length output sets, including full RAM output writes.
