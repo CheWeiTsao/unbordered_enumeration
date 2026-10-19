@@ -86,7 +86,7 @@ void KMP_LP_text_preprocessed(std::vector<int> &LP, std::string_view pattern, st
                     j = len - 1;
                 }
 
-                while (j + i < n && j + i < l && pattern[j] == text[j + i]) {
+                while (j < m && j + i < n && j + i < l && pattern[j] == text[j + i]) {
                     j++;
                 }
                 LP[i] = j;
@@ -121,7 +121,7 @@ void KMP_LS_pattern(std::vector<int> &LS, std::string_view pattern) {
                     j = len - 1;
                 }
 
-                while (n - 1 - j >= 0 && pattern[n - 1 - j] == pattern[i - j]) {
+                while (i - j >= 0 && pattern[n - 1 - j] == pattern[i - j]) {
                     j++;
                 }
                 LS[i] = j;
@@ -167,7 +167,9 @@ void KMP_LS_text_preprocessed(std::vector<int> &LS, std::string_view pattern, st
 
         for (int i = n - 3; i >= 0; i--) {
             len = i - k + LS[k];                                                   // [k-LS[k]+1, i]
-            if (i + m - k - 1 < pattern_size && LS_pattern[i + m - k - 1] < len) { // i+(m-1-k)
+            const int pattern_index = i + m - k - 1;
+            if (pattern_index >= 0 && pattern_index < pattern_size &&
+                LS_pattern[pattern_index] < len) {
                 LS[i] = LS_pattern[i + m - k - 1];
             } else {
                 if (i <= k - LS[k] + 1) {

@@ -1,4 +1,6 @@
 #include "repetition.h"
+#include "crossing_experimental.h"
+#include "../third_party/ellert_fischer/runs.hpp"
 
 #include "../bench_counters.h"
 #include "../string_utils/KMP_LP.h"
@@ -16,6 +18,9 @@
 namespace {
 
 using Repetition = std::tuple<int, int, int>;
+bool is_crossing_experiment(RepetitionAlgorithm algorithm);
+void run_crossing_experiment(std::string_view word, RepetitionAlgorithm algorithm,
+                             RotationScratch &scratch, MasterPhaseProfile *profile);
 
 class ScopedPhaseTimer {
   public:
@@ -655,7 +660,10 @@ RepetitionBuckets build_lz_repetition_buckets(const std::string &text,
                                               RotationCoverage *coverage = nullptr,
                                               MasterPhaseProfile *profile = nullptr,
                                               bool no_lcp = false, bool shared_crossing = false,
-                                              bool stack_candidates = false) {
+                                              bool stack_candidates = false,
+                                              CrossingWorkspace *reusable_workspace = nullptr,
+                                              bool fused_crossing = false,
+                                              bool logical_crossing = false) {
     std::vector<int> s_vector, i_vector;
     SAParsingPhaseProfile parsing_profile;
     if (stack_candidates) {
@@ -686,7 +694,8 @@ RepetitionBuckets build_lz_repetition_buckets(const std::string &text,
                                           std::chrono::steady_clock::now() - bucket_begin)
                                           .count();
     }
-    CrossingWorkspace workspace;
+    CrossingWorkspace local_workspace;
+    CrossingWorkspace &workspace = reusable_workspace == nullptr ? local_workspace : *reusable_workspace;
 
     // Repetitions that cross an LZ factor boundary.
     {
@@ -718,8 +727,14 @@ RepetitionBuckets build_lz_repetition_buckets(const std::string &text,
                 auto should_stop = [coverage]() {
                     return coverage != nullptr && coverage->complete();
                 };
-                find_both_repetitions_shared_impl(boundary, left, right, concatenated, workspace,
-                                                  store, should_stop);
+                if (reusable_workspace != nullptr || fused_crossing || logical_crossing) {
+                    crossing_experimental::both(boundary, left, right, concatenated, workspace,
+                                                store, should_stop, reusable_workspace != nullptr,
+                                                fused_crossing);
+                } else {
+                    find_both_repetitions_shared_impl(boundary, left, right, concatenated, workspace,
+                                                      store, should_stop);
+                }
             } else {
                 find_left_repetition_impl(boundary, left, right, concatenated, workspace, store);
                 find_right_repetition_impl(boundary, left, right, concatenated, workspace, store);
@@ -968,6 +983,12 @@ void cover_rotations(const std::string &text, int word_length, RepetitionAlgorit
 void find_unbordered_rotation_indicators(const std::string &text, int word_length,
                                          RepetitionAlgorithm algorithm,
                                          std::vector<bool> &indicator) {
+    if (is_crossing_experiment(algorithm)) {
+        RotationScratch scratch;
+        find_unbordered_rotations(std::string_view(text).substr(0,word_length),algorithm,scratch);
+        scratch.to_vector(indicator);
+        return;
+    }
     if (algorithm == RepetitionAlgorithm::LzSparseTransitions) {
         indicator.assign(word_length, false);
         CrossingWorkspace sparse_workspace;
@@ -992,8 +1013,89 @@ void find_unbordered_rotation_indicators(const std::string &text, int word_lengt
 int bench_ablate_level = 0;
 #endif
 
+namespace {
+bool is_crossing_experiment(RepetitionAlgorithm algorithm) {
+    return algorithm == RepetitionAlgorithm::LzStackSharedReuse ||
+           algorithm == RepetitionAlgorithm::LzStackSharedLogical ||
+           algorithm == RepetitionAlgorithm::LzStackSharedFused ||
+           algorithm == RepetitionAlgorithm::LzStackSharedReuseFused ||
+           algorithm == RepetitionAlgorithm::EllertFischerRuns;
+}
+
+void run_crossing_experiment(std::string_view word, RepetitionAlgorithm algorithm,
+                             RotationScratch &scratch, MasterPhaseProfile *profile) {
+    const int n = static_cast<int>(word.size());
+    {
+        ScopedPhaseTimer timer(profile == nullptr ? nullptr : &profile->scratch_reset_ns);
+        scratch.reset(n);
+    }
+    if (n == 0) {
+        scratch.indicator_.clear();
+        return;
+    }
+    const bool ef = algorithm == RepetitionAlgorithm::EllertFischerRuns;
+    {
+        ScopedPhaseTimer timer(profile == nullptr ? nullptr : &profile->doubled_text_ns);
+        if (ef) {
+            // Author API requires a smaller sentinel at BOTH ends. All supported
+            // enumeration alphabet symbols are positive byte values.
+            scratch.ef_text.resize(static_cast<std::size_t>(n) * 2 + 2);
+            scratch.ef_text.front() = scratch.ef_text.back() = 0;
+            for (int i = 0; i < n; ++i) {
+                const auto c = static_cast<std::uint8_t>(word[i]);
+                if (c == 0) throw std::invalid_argument("EF requires a positive-byte alphabet");
+                scratch.ef_text[i + 1] = scratch.ef_text[n + i + 1] = c;
+            }
+        } else {
+            scratch.doubled.assign(word.begin(), word.end());
+            scratch.doubled.append(word.begin(), word.end());
+            scratch.doubled.push_back('$');
+        }
+    }
+    const auto coverage_begin = profile == nullptr ? std::chrono::steady_clock::time_point{}
+                                                  : std::chrono::steady_clock::now();
+    RotationCoverage coverage(n, scratch.bordered, scratch.next_uncovered);
+    if (profile != nullptr)
+        profile->coverage_init_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - coverage_begin).count();
+    if (ef) {
+        std::vector<linear_time_runs::run_type<std::uint32_t>> runs;
+        {
+            ScopedPhaseTimer timer(profile == nullptr ? nullptr : &profile->runs_build_ns);
+            runs = linear_time_runs::compute_all_runs<std::uint8_t, std::uint32_t>(
+                scratch.ef_text.data(), scratch.ef_text.size());
+        }
+        {
+            // Include destruction of the author's output list in this phase.
+            ScopedPhaseTimer timer(profile == nullptr ? nullptr : &profile->runs_coverage_ns);
+            for (const auto &run : runs) {
+                const int start = static_cast<int>(run.start) - 1;
+                const int end = start + static_cast<int>(run.length) - 1;
+                coverage.add(start, end, static_cast<int>(run.period));
+            }
+            std::vector<linear_time_runs::run_type<std::uint32_t>>().swap(runs);
+        }
+    } else {
+        const bool reuse = algorithm == RepetitionAlgorithm::LzStackSharedReuse ||
+                           algorithm == RepetitionAlgorithm::LzStackSharedReuseFused;
+        const bool fused = algorithm == RepetitionAlgorithm::LzStackSharedFused ||
+                           algorithm == RepetitionAlgorithm::LzStackSharedReuseFused;
+        build_lz_repetition_buckets(scratch.doubled, &coverage, profile, true, true, true,
+                                    reuse ? &scratch.workspace : nullptr, fused, true);
+    }
+    {
+        ScopedPhaseTimer timer(profile == nullptr ? nullptr : &profile->indicator_finish_ns);
+        coverage.finish(scratch.indicator_);
+    }
+}
+} // namespace
+
 void find_unbordered_rotations(std::string_view word, RepetitionAlgorithm algorithm,
                                RotationScratch &scratch) {
+    if (is_crossing_experiment(algorithm)) {
+        run_crossing_experiment(word, algorithm, scratch, nullptr);
+        return;
+    }
     const int word_length = static_cast<int>(word.size());
     scratch.reset(word_length);
 
@@ -1037,6 +1139,10 @@ void find_unbordered_rotations(std::string_view word, RepetitionAlgorithm algori
 void find_unbordered_rotations_profiled_master(std::string_view word, RotationScratch &scratch,
                                                MasterPhaseProfile &profile,
                                                RepetitionAlgorithm algorithm) {
+    if (is_crossing_experiment(algorithm)) {
+        run_crossing_experiment(word, algorithm, scratch, &profile);
+        return;
+    }
     if (algorithm != RepetitionAlgorithm::LzFactorization &&
         algorithm != RepetitionAlgorithm::LzSharedCrossing &&
         algorithm != RepetitionAlgorithm::LzNoLcp &&
@@ -1098,3 +1204,6 @@ void RotationScratch::to_vector(std::vector<bool> &out) const {
             out[i] = true;
     }
 }
+
+#include "crossing_factorial_impl.h"
+#include "crossing_adaptive_impl.h"

@@ -88,6 +88,11 @@ set(TEST_SOURCES
   tests/test_unborderedEnumeration.cpp
   tests/test_SA_LCP.cpp
   tests/test_uniform_enumeration.cpp
+  tests/test_crossing_experiments.cpp
+  tests/test_crossing_factorial.cpp
+  tests/test_crossing_adaptive.cpp
+  tests/test_crossing_demand.cpp
+  tests/test_crossing_certificate.cpp
 )
 
 file(GLOB_RECURSE FORMAT_SOURCES CONFIGURE_DEPENDS
@@ -133,6 +138,17 @@ endfunction()
 add_unbordered_executable(test_all ${TEST_SOURCES})
 target_link_libraries(test_all PRIVATE GTest::gtest GTest::gtest_main)
 
+add_unbordered_executable(test_all_hardened ${TEST_SOURCES})
+target_compile_definitions(test_all_hardened PRIVATE
+  _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG)
+target_link_libraries(test_all_hardened PRIVATE GTest::gtest GTest::gtest_main)
+
+add_executable(crossing_bounds_probe benchmarks/crossing_bounds_probe.cpp
+  src/string_utils/KMP_LP.cpp)
+target_include_directories(crossing_bounds_probe PRIVATE src)
+target_compile_definitions(crossing_bounds_probe PRIVATE
+  _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG)
+
 add_unbordered_executable(exp src/exp.cc)
 add_unbordered_executable(common_target_bench benchmarks/common_target_random_window.cpp)
 add_unbordered_executable(duval_full_enumeration benchmarks/duval_full_enumeration.cpp)
@@ -157,10 +173,20 @@ add_unbordered_executable(lz_stack_constants benchmarks/lz_stack_constants.cpp)
 add_unbordered_executable(lz_stack_implicit_large benchmarks/lz_stack_implicit_large.cpp)
 add_unbordered_executable(lz_factorial_implicit benchmarks/lz_factorial_implicit.cpp)
 add_unbordered_executable(lz_factorial_generated benchmarks/lz_factorial_generated.cpp)
+add_unbordered_executable(crossing_runs_experiment benchmarks/crossing_runs_experiment.cpp)
+add_unbordered_executable(crossing_factorial benchmarks/crossing_factorial.cpp)
+add_unbordered_executable(crossing_adaptive benchmarks/crossing_adaptive.cpp)
+add_unbordered_executable(crossing_demand benchmarks/crossing_adaptive.cpp)
+target_compile_definitions(crossing_demand PRIVATE CROSSING_DEMAND_FACTORIAL)
+add_unbordered_executable(nielsen_generated_explicit benchmarks/nielsen_generated_explicit.cpp)
 add_unbordered_executable(uniform_full_enumeration benchmarks/uniform_full_enumeration.cpp)
 add_unbordered_executable(uniform_full_inline benchmarks/uniform_full_enumeration.cpp)
 target_compile_definitions(uniform_full_inline PRIVATE ENUM_INLINE_OUTPUT)
 if(WIN32)
+  target_link_libraries(crossing_runs_experiment PRIVATE psapi)
+  target_link_libraries(crossing_factorial PRIVATE psapi)
+  target_link_libraries(crossing_adaptive PRIVATE psapi)
+  target_link_libraries(crossing_demand PRIVATE psapi)
   target_link_libraries(uniform_full_enumeration PRIVATE psapi)
   target_link_libraries(uniform_full_inline PRIVATE psapi)
 endif()
@@ -206,3 +232,12 @@ endif()
 # Tests
 # ============================================================
 add_test(NAME LyndonEnumerationTest COMMAND test_all)
+
+# Exact short-block certificate sieve: isolated crossing experiment.
+add_unbordered_executable(crossing_certificate benchmarks/crossing_certificate.cpp)
+target_compile_definitions(crossing_certificate PRIVATE CROSSING_DEMAND_FACTORIAL)
+add_unbordered_executable(verify_crossing_certificate_large benchmarks/verify_crossing_certificate_large.cpp)
+target_include_directories(verify_crossing_certificate_large PRIVATE benchmarks)
+if(WIN32)
+  target_link_libraries(crossing_certificate PRIVATE psapi)
+endif()

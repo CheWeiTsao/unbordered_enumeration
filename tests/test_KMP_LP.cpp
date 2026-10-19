@@ -2,6 +2,27 @@
 
 #include <gtest/gtest.h>
 
+TEST(KMPBoundsRegression, OneCharacterPatternAndLongText) {
+    std::vector<int> result(4), z(1);
+    KMP_LS_pattern(z,"a");
+    KMP_LS_text_preprocessed(result,"a","abbbb",z);
+    EXPECT_EQ(result,(std::vector<int>{0,0,0,0}));
+    KMP_LS_text_preprocessed(result,"a","aaaaa",z);
+    EXPECT_EQ(result,(std::vector<int>{1,1,1,1}));
+}
+
+TEST(KMPBoundsRegression, BoundedViewsDoNotReadAdjacentBackingCharacters) {
+    const std::string backing(24,'a');
+    const std::string_view pattern(backing.data(),2);
+    std::vector<int> result(6), z(2);
+    KMP_LP_pattern(z,pattern);
+    KMP_LP_text_preprocessed(result,pattern,std::string_view(backing).substr(0,8),z);
+    EXPECT_EQ(result,(std::vector<int>{2,2,2,2,2,1}));
+    std::vector<int> suffix(8);
+    KMP_LS_pattern(suffix,std::string_view(backing).substr(5,8));
+    EXPECT_EQ(suffix,(std::vector<int>{1,2,3,4,5,6,7,8}));
+}
+
 TEST(KMP_LP_pattern, Case1) {
     std::string pattern = "baa";
     std::vector<int> LP;

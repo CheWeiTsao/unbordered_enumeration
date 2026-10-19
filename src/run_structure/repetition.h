@@ -22,6 +22,12 @@ enum class RepetitionAlgorithm {
     // backends carry libsais's fixed cost -- 8.3 us on a 17-byte input,
     // independent of size -- which rules them out entirely at short lengths.
     NssRuns,
+    // Opt-in experiments: Auto and all six existing LZ variants are unchanged.
+    LzStackSharedReuse,
+    LzStackSharedLogical,
+    LzStackSharedFused,
+    LzStackSharedReuseFused,
+    EllertFischerRuns,
 };
 
 // Scratch shared by the Main-Lorentz style crossing searches.
@@ -72,6 +78,7 @@ class RotationScratch {
     std::vector<int> next_uncovered;
     std::vector<std::uint64_t> indicator_;
     std::vector<int> sparse_unbordered_rotations_;
+    std::vector<std::uint8_t> ef_text;
     bool sparse_unbordered_rotations_valid_ = false;
     int word_length_ = 0;
 };
@@ -92,6 +99,8 @@ struct MasterPhaseProfile {
     std::int64_t lz_crossing_ns = 0;
     std::int64_t lz_propagation_ns = 0;
     std::int64_t indicator_finish_ns = 0;
+    std::int64_t runs_build_ns = 0;
+    std::int64_t runs_coverage_ns = 0;
 };
 
 void find_right_repetition(const int offset, const std::string &left, const std::string &right,
