@@ -20,7 +20,7 @@ STRESS = [('almost_unary', 2), ('fibonacci', 2), ('thue_morse', 2),
           ('near_periodic', 2), ('near_periodic', 8), ('near_periodic', 52)]
 STRESS_LENGTHS = [1 << 18, 1 << 21, 1 << 24]
 REPEATS, CORE, BUDGET, SPREAD = 3, 2, 8, 1.25
-IDLE_BUSY_PCT, IDLE_MAX_WAIT_S = 12.0, 900
+IDLE_BUSY_PCT, IDLE_MAX_WAIT_S = 20.0, 6 * 3600
 
 
 class FileTime(ctypes.Structure):
