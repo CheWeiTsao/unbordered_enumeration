@@ -93,6 +93,7 @@ set(TEST_SOURCES
   tests/test_crossing_adaptive.cpp
   tests/test_crossing_demand.cpp
   tests/test_crossing_certificate.cpp
+  tests/test_crossing_batch.cpp
 )
 
 file(GLOB_RECURSE FORMAT_SOURCES CONFIGURE_DEPENDS
@@ -241,3 +242,20 @@ target_include_directories(verify_crossing_certificate_large PRIVATE benchmarks)
 if(WIN32)
   target_link_libraries(crossing_certificate PRIVATE psapi)
 endif()
+
+# Batch-crossing research (opt-in; Auto unchanged).
+add_unbordered_executable(test_crossing_batch tests/test_crossing_batch.cpp)
+target_link_libraries(test_crossing_batch PRIVATE GTest::gtest GTest::gtest_main)
+add_unbordered_executable(test_crossing_batch_hardened tests/test_crossing_batch.cpp)
+target_compile_definitions(test_crossing_batch_hardened PRIVATE
+  _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG)
+target_link_libraries(test_crossing_batch_hardened PRIVATE GTest::gtest GTest::gtest_main)
+add_unbordered_executable(crossing_batch_bench benchmarks/crossing_batch_bench.cpp)
+target_include_directories(crossing_batch_bench PRIVATE benchmarks)
+if(WIN32)
+  target_link_libraries(crossing_batch_bench PRIVATE psapi)
+endif()
+add_unbordered_executable(crossing_batch_ab benchmarks/crossing_batch_ab.cpp)
+target_include_directories(crossing_batch_ab PRIVATE benchmarks)
+add_unbordered_executable(verify_crossing_batch_large benchmarks/verify_crossing_batch_large.cpp)
+target_include_directories(verify_crossing_batch_large PRIVATE benchmarks)

@@ -1207,3 +1207,4 @@ void RotationScratch::to_vector(std::vector<bool> &out) const {
 
 #include "crossing_factorial_impl.h"
 #include "crossing_adaptive_impl.h"
+#include "crossing_batch_impl.h"
