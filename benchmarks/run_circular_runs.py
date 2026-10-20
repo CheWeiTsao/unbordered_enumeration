@@ -4,7 +4,7 @@ re-measurement).  No row is ever
 discarded or replaced: re-measurement of a fluctuating group is appended as a
 new round of *all* methods of that group.
 
-  python benchmarks/run_circular_runs.py --output DIR [--stress] [--resume]
+  python benchmarks/run_circular_runs.py --output DIR [--stress [--families F ...]] [--resume]
   python benchmarks/run_circular_runs.py --output DIR --remeasure   # flagged groups
 """
 import argparse, csv, ctypes, datetime, hashlib, json, os, platform, subprocess, time, zipfile
@@ -61,7 +61,7 @@ def sha(p):
     return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
 
-def groups(stress):
+def groups(stress, families=None):
     if not stress:
         for n in LENGTHS:
             for sigma in SIGMAS:
@@ -70,6 +70,8 @@ def groups(stress):
     else:
         for n in STRESS_LENGTHS:
             for family, sigma in STRESS:
+                if families and family not in families:
+                    continue
                 yield dict(family=family, sigma=sigma, n=n, seed=191200, samples=1)
 
 
@@ -124,6 +126,7 @@ def main():
     ap.add_argument('--resume', action='store_true')
     ap.add_argument('--remeasure', action='store_true')
     ap.add_argument('--smoke', action='store_true', help='n=2^6,2^10 only; not formal data')
+    ap.add_argument('--families', nargs='+', help='stress families to run (default: all)')
     a = ap.parse_args()
     out = a.output.resolve(); out.mkdir(parents=True, exist_ok=True)
     raw = out / 'raw.jsonl'; manifest = out / 'manifest.json'
@@ -137,7 +140,8 @@ def main():
             for f in ROOT.glob(pattern):
                 if f.is_file() and '__pycache__' not in f.parts:
                     sources[str(f.relative_to(ROOT)).replace('\\', '/')] = sha(f)
-        config = dict(started=now(), stress=a.stress, smoke=a.smoke, methods=METHODS, sigmas=SIGMAS,
+        config = dict(started=now(), stress=a.stress, smoke=a.smoke, families=a.families,
+                      methods=METHODS, sigmas=SIGMAS,
                       lengths=STRESS_LENGTHS if a.stress else LENGTHS,
                       seeds=[191200] if a.stress else SEEDS, samples=SAMPLES, repeats=REPEATS,
                       core=CORE, budget_factor=BUDGET, spread_flag=SPREAD,
@@ -161,7 +165,7 @@ def main():
         if config['binary_sha256'] != sha(BINARY):
             raise RuntimeError('binary changed since the manifest was frozen')
 
-    todo = list(groups(config['stress']))
+    todo = list(groups(config['stress'], config.get('families')))
     if config.get('smoke'):
         todo = [c for c in todo if c['n'] <= 1 << 10][:6]
     if a.remeasure:

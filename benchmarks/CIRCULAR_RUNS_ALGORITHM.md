@@ -74,12 +74,16 @@
 |---|---|---|
 | Booth 最小旋轉 ×2 | O(n)，≤ 4n 次比較 | 0 |
 | 建 `0 w′ 0` | O(n) | n+2 |
-| EF NSS/LCE pass | O(n)（EF 定理：NSS 與 LCE 合計線性） | first_edge 4(n+3) + edges ≤ 16(n+2) + 3×4(n+2) + stack |
-| 補全截斷 LCE | 直接比較 ≤ n 字元，超過時 O(n) 建 Z | Z 陣列 8n（只有建表時） |
+| EF NSS/LCE pass | O(n)（EF 定理：NSS 與 LCE 合計線性） | first_edge 4(n+3) + edges 16(n+2)（預留）+ 3×4(n+2) + 兩個 stack 各 ≤ 4(n+2) |
+| 補全截斷 LCE | 直接比較；累積比較數超過門檻 n 後改建 Z 表（O(n)） | Z 陣列 8n + 反向字串 n（只有建表時） |
 | 差分覆蓋（每個候選 O(1)） | O(n) | 4(n+1) |
 | 輸出 indicator | O(n) | n/8 |
 
-合計時間 O(n)，空間約 40n–48n bytes。原 EF 在 2n+2 個符號上執行，約 72n bytes，外加 12 bytes × run 數的 run 清單。
+合計時間 O(n)。空間 O(n)：同時保留的 buffer 最壞約 54.125n + O(1) bytes（例：w = a^{n−1}b 時兩個 stack 都長到約 n 個元素，且會建 Z 表），n=2^24 約 866 MiB。這是靜態配置估算，不是量到的 RSS；另未計入輸入字串、兩個 stack 的 `vector` 擴容（`pop_back()` 不釋放容量，最壞再多約 8n）與配置器開銷。
+
+截斷 LCE 的預算是「切換門檻」而不是硬上限：程式先完成一次查詢再扣預算，所以最後一次查詢可能超出（例：`aabab` 第一個方向累積 6 次比較才切換，n=5）。超出量最多一次 O(n) 的查詢，之後改用 Z 表，所以總時間仍是 O(n)，也不影響正確性。
+
+原 EF原 EF 在 2n+2 個符號上執行，約 72n bytes，外加 12 bytes × run 數的 run 清單。
 在 cr 中，「matching core」（EF pass）與「reporter」（差分寫入）合為一次 O(1)/候選的操作，沒有 propagation 階段。
 
 ## 4. 與既有方法的關係（未主張新穎性）
@@ -93,5 +97,6 @@
 * 窮舉：σ=2 n ≤ 16、σ=3 n ≤ 10、σ=4 n ≤ 8，對直接定義的 brute force。3 種 wrap budget（預設、0 = 先建 Z、1 = 幾乎立刻建 Z），Scratch 跨字重用。
 * 極端位元組（1、127、255）測試補數序；Fibonacci、Thue–Morse、a^{n−1}b、a^n、週期 + 1–2 處擾動，n ≤ 200，對 brute force。
 * n ≤ 3×10⁵ 的隨機（σ 2–52）與結構化輸入，對 EF 的完整 indicator。
-* 兩條 wrap 路徑都被觸發（計數器斷言）；零位元組會被拒絕；另有 libc++ hardened 建置。
-* n=2^24：7 個 σ + 6 個結構族，與 legacy sieve4、EF 逐位元比較，含強制 Z 表路徑（`verification_out/large-bitvectors.jsonl`）。
+* 兩條 wrap 路徑都被觸發（計數器斷言）；零位元組會被拒絕。Release 完整測試 122/122 通過；libc++ hardened 建置只跑 cr 專屬的 6 個測試（6/6 通過），不是 122 項全部。
+* n=2^24：7 個 σ + 6 個結構族，與 legacy sieve4、EF 逐位元比較，含強制 Z 表路徑（`verification_out/large-bitvectors.jsonl`，13/13 零差異）。
+  注意：共用產生器 `bench_common.h` 的 `thue_morse_prefix` 實際做的是 T ← T T T̄（`a` → `aab`），不是 Thue–Morse 的 T ← T T̄。標為 `thue_morse` 的大型比對（以及 `run_circular_runs.py --stress` 的同名族）仍是有效的逐位元比對，只是字串不是 Thue–Morse，所以不能算作 n=2^24 的 Thue–Morse 驗證。真正的 Thue–Morse 只在單元測試（n ≤ 200 與 n ≤ 3×10⁵）中驗證過。2026-10-20 量測結束後已修正產生器（T ← T T̄）；真正 Thue–Morse 的 n=2^24 逐位元比對在 `verification_out_thue_morse/`，stress 量測在 `benchmarks/results/circular_runs_thue_morse_2026-10-20/`。修正前的 `circular_runs_stress_2026-10-20/` 與 `crossing_batch_stress_2026-10-19/` 中標為 `thue_morse` 的族仍是 T T T̄ 字串。

@@ -216,8 +216,9 @@ inline void one_order(std::string_view w, int q, Scratch &s, Key key) {
     const std::uint8_t *wp = s.text.data() + 1;
     // Wrap-around LCEs (Lemma 2) are needed only when a comparison reaches a
     // sentinel.  Each is answered by direct comparison (< d characters, since
-    // w' is unbordered) until n compared characters have been spent; then the
-    // two Z arrays are built once and answer the rest.  Exact either way.
+    // w' is unbordered); once the compared characters exceed n (checked after
+    // a query, so the last direct query may overshoot by O(n)), the two Z
+    // arrays are built once and answer the rest.  Exact either way.
     long long budget = s.wrap_budget < 0 ? n : s.wrap_budget;
     bool tables = false;
     auto build_tables = [&] {

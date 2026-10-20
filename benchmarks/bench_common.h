@@ -217,11 +217,12 @@ inline std::string fibonacci_prefix(std::size_t least_length) {
 inline std::string thue_morse_prefix(std::size_t least_length) {
     std::string current = "a";
     while (current.size() < least_length) {
-        std::string next = current;
-        next.reserve(current.size() * 2);
-        for (char value : current)
-            next.push_back(value == 'a' ? 'b' : 'a');
-        current += next;
+        // T <- T T̄.  (Before 2026-10-20 this appended T T̄, i.e. T <- T T T̄,
+        // so results labelled thue_morse up to then used that other word.)
+        const std::size_t half = current.size();
+        current.reserve(half * 2);
+        for (std::size_t i = 0; i < half; ++i)
+            current.push_back(current[i] == 'a' ? 'b' : 'a');
     }
     return current;
 }
