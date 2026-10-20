@@ -10,6 +10,7 @@
 // Nothing measured in one kind is added to another.
 #include "bench_common.h"
 #include "run_structure/crossing_batch.h"
+#include "run_structure/circular_runs.h"
 #include <iostream>
 #include <limits>
 #if defined(_WIN32)
@@ -24,14 +25,17 @@ struct Result {
     std::int64_t generation = 0, backend = 0, scan = 0;
     cb::Profile phase;
     std::int64_t ef_runs = 0, ef_coverage = 0;
+    std::int64_t cr[circular_runs::PhaseCount] = {};
+    std::uint64_t cr_runs = 0, cr_wraps = 0, cr_wrap_chars = 0, cr_z_tables = 0;
 };
 
 Result run(int n, int sigma, int samples, unsigned seed, const std::string &method,
            bench::Family family, RotationScratch &s, unsigned mode, unsigned budget) {
     Result r;
-    const bool ef = method == "ef";
+    const bool ef = method == "ef", cr = method == "cr";
+    static circular_runs::Scratch crs;
     cb::Config config;
-    if (!ef && !cb::parse_method(method, config)) throw std::invalid_argument("method");
+    if (!ef && !cr && !cb::parse_method(method, config)) throw std::invalid_argument("method");
     const bool timed = mode == cb::Timers || mode == cb::CoreOnly;
     for (int sample = 0; sample < samples; ++sample) {
         auto begin = timed ? bench::Clock::now() : bench::Clock::time_point{};
@@ -40,7 +44,15 @@ Result run(int n, int sigma, int samples, unsigned seed, const std::string &meth
             r.generation += std::chrono::duration_cast<std::chrono::nanoseconds>(bench::Clock::now() - begin).count();
         r.input_hash = bench::hash_u64(r.input_hash, workload.word_hash);
         begin = timed ? bench::Clock::now() : bench::Clock::time_point{};
-        if (ef) {
+        if (cr) {
+            circular_runs::Profile cp;
+            circular_runs::unbordered_rotations(workload.word, crs, mode == cb::Timers ? &cp : nullptr);
+            for (int j = 0; j < circular_runs::PhaseCount; ++j) r.cr[j] += cp.ns[j];
+            r.cr_runs += crs.runs;
+            r.cr_wraps += crs.wraps;
+            r.cr_wrap_chars += crs.wrap_chars;
+            r.cr_z_tables += crs.z_tables;
+        } else if (ef) {
             if (mode == cb::Timers) {
                 MasterPhaseProfile old;
                 find_unbordered_rotations_profiled_master(workload.word, s, old,
@@ -62,7 +74,7 @@ Result run(int n, int sigma, int samples, unsigned seed, const std::string &meth
         if (mode == cb::CoreOnly) continue; // indicator intentionally invalid
         begin = timed ? bench::Clock::now() : bench::Clock::time_point{};
         for (int i = 0; i < n; ++i)
-            if (s.is_unbordered(i)) {
+            if (cr ? circular_runs::is_unbordered(crs, i) : s.is_unbordered(i)) {
                 ++r.outputs;
                 r.checksum = bench::hash_u64(r.checksum, static_cast<std::uint64_t>(sample) * n + i);
             }
@@ -81,7 +93,11 @@ void print_phases(const Result &r) {
     std::cout << "{\"generation_ns\":" << r.generation << ",\"backend_ns\":" << r.backend
               << ",\"scan_ns\":" << r.scan;
     for (int j = 0; j < cb::PhaseCount; ++j) std::cout << ",\"" << cb::phase_names[j] << "_ns\":" << r.phase.ns[j];
-    std::cout << ",\"ef_runs_ns\":" << r.ef_runs << ",\"ef_coverage_ns\":" << r.ef_coverage << '}';
+    std::cout << ",\"ef_runs_ns\":" << r.ef_runs << ",\"ef_coverage_ns\":" << r.ef_coverage;
+    for (int j = 0; j < circular_runs::PhaseCount; ++j)
+        std::cout << ",\"cr_" << circular_runs::phase_names[j] << "_ns\":" << r.cr[j];
+    std::cout << ",\"cr_runs\":" << r.cr_runs << ",\"cr_wraps\":" << r.cr_wraps << ",\"cr_wrap_chars\":" << r.cr_wrap_chars
+              << ",\"cr_z_tables\":" << r.cr_z_tables << '}';
 }
 } // namespace
 
@@ -98,10 +114,10 @@ int main(int argc, char **argv) {
         cb::Config probe;
         if (n < 2 || n > (std::numeric_limits<int>::max() - 2) / 4 || sigma < 2 || sigma > 52 ||
             samples < 1 || repeats < 1 || core < -1 || budget > 1024 ||
-            (method != "ef" && !cb::parse_method(method, probe)) || !bench::parse_family(family_name, family))
+            (method != "ef" && method != "cr" && !cb::parse_method(method, probe)) || !bench::parse_family(family_name, family))
             throw std::invalid_argument("invalid arguments");
         if (!bench::pin_to_core(core)) throw std::runtime_error("cannot pin process");
-        const bool lz = method != "ef";
+        const bool lz = method != "ef" && method != "cr";
         RotationScratch s;
         const Result expected = run(n, sigma, samples, seed, method, family, s, cb::Plain, budget); // warm-up
         std::vector<std::int64_t> totals;

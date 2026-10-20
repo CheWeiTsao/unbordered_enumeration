@@ -94,6 +94,7 @@ set(TEST_SOURCES
   tests/test_crossing_demand.cpp
   tests/test_crossing_certificate.cpp
   tests/test_crossing_batch.cpp
+  tests/test_circular_runs.cpp
 )
 
 file(GLOB_RECURSE FORMAT_SOURCES CONFIGURE_DEPENDS
@@ -259,3 +260,13 @@ add_unbordered_executable(crossing_batch_ab benchmarks/crossing_batch_ab.cpp)
 target_include_directories(crossing_batch_ab PRIVATE benchmarks)
 add_unbordered_executable(verify_crossing_batch_large benchmarks/verify_crossing_batch_large.cpp)
 target_include_directories(verify_crossing_batch_large PRIVATE benchmarks)
+
+# Circular-runs research (opt-in; Auto unchanged).
+add_unbordered_executable(test_circular_runs tests/test_circular_runs.cpp)
+target_link_libraries(test_circular_runs PRIVATE GTest::gtest GTest::gtest_main)
+add_unbordered_executable(test_circular_runs_hardened tests/test_circular_runs.cpp)
+target_compile_definitions(test_circular_runs_hardened PRIVATE
+  _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG)
+target_link_libraries(test_circular_runs_hardened PRIVATE GTest::gtest GTest::gtest_main)
+add_unbordered_executable(verify_circular_runs_large benchmarks/verify_circular_runs_large.cpp)
+target_include_directories(verify_circular_runs_large PRIVATE benchmarks)
