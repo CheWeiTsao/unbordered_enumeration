@@ -1,4 +1,5 @@
 #include "../src/run_structure/circular_runs.h"
+#include "../src/enumeration.h"
 #include "../src/run_structure/repetition.h"
 #include <gtest/gtest.h>
 #include <random>
@@ -60,6 +61,34 @@ TEST(CircularRuns, ExhaustiveSmallWords) {
                 s.wrap_budget = budget;
                 ASSERT_EQ(circular(w, s), brute(w)) << w << " budget " << budget;
             }
+        }
+    }
+}
+
+TEST(CircularRuns, GeneratedNssAndIndicators) {
+    cr::Scratch s;
+    for (int sigma : {2, 3}) {
+        const auto alphabet = std::string_view("abc").substr(0, sigma);
+        for (int n = 1; n <= 7; ++n) {
+            std::vector<std::string> expected;
+            enumerateLyndonWords(n, sigma, expected, false, 0);
+            std::vector<std::string> words;
+            cr::for_each_lyndon_with_nss(n, alphabet, s,
+                [&](std::string_view word, cr::LyndonNssView nss) {
+                    words.emplace_back(word);
+                    EXPECT_EQ(nss.size, word.size());
+                    const auto indicator = brute(words.back());
+                    for (std::uint32_t i = 0; i < word.size(); ++i) {
+                        auto next = i + 1;
+                        while (next < word.size() && word.substr(next) >= word.substr(i))
+                            ++next;
+                        EXPECT_EQ(nss.next_smaller_suffix(i), next) << word << " at " << i;
+                        EXPECT_EQ(nss.longest_lyndon_prefix(i), next - i) << word << " at " << i;
+                        EXPECT_EQ(cr::is_unbordered(s, i), indicator[i]) << word << " at " << i;
+                    }
+                    return false;
+                });
+            EXPECT_EQ(words, expected);
         }
     }
 }
