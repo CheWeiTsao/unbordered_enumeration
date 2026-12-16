@@ -67,7 +67,16 @@ namespace detail {
 
 struct GeneratedNss {
     // CR uses one-based text indices, with a sentinel on each side.
+    std::vector<std::uint8_t> text;
     std::vector<std::uint32_t> distance, right_lce;
+};
+
+struct PrefixNss {
+    struct Unresolved {
+        std::uint32_t position, period;
+    };
+    std::vector<Unresolved> unresolved;
+    std::uint32_t length = 0;
 };
 
 // Least rotation of w under the order induced by key() (two-pointer scan,
@@ -197,6 +206,24 @@ inline void ef_forward(Scratch &s, std::uint32_t m, std::vector<std::uint32_t> &
     s.first_edge[m] = static_cast<idx>(edges.size() + 1);
 }
 
+inline bool extend_nss_edge(const std::uint8_t *text, std::uint32_t end, std::uint32_t i,
+                            std::uint32_t t, std::uint32_t d, std::uint32_t &remaining,
+                            GeneratedNss &nss) {
+    for (; t < end; ++t) {
+        if (remaining == 0)
+            return false;
+        --remaining;
+        const auto expected = text[t - d];
+        if (text[t] < expected)
+            break;
+        if (text[t] > expected)
+            d = t - i + 1;
+    }
+    nss.distance[i] = d;
+    nss.right_lce[i] = t - i - d;
+    return true;
+}
+
 // The per-suffix extension rule follows Sawada and Ruskey, Generating Lyndon
 // brackets (2003). The Lyndon prefix of length d repeats until the first mismatch. A larger
 // symbol makes the whole prefix Lyndon; a smaller symbol fixes the NSS edge.
@@ -225,18 +252,8 @@ inline bool update_generated_nss(const std::uint8_t *text, std::uint32_t n,
                 t = changed;
             }
         }
-        for (; t < end; ++t) {
-            if (remaining == 0)
-                return false;
-            --remaining;
-            const auto expected = text[t - d];
-            if (text[t] < expected)
-                break;
-            if (text[t] > expected)
-                d = t - i + 1;
-        }
-        nss.distance[i] = d;
-        nss.right_lce[i] = t - i - d;
+        if (!extend_nss_edge(text, end, i, t, d, remaining, nss))
+            return false;
     }
     return true;
 }
@@ -272,11 +289,11 @@ inline void ef_backward(Scratch &s, std::uint32_t m, const std::vector<std::uint
 // positive symbol (identity or complement); the order on keys is standard.
 template <typename Key>
 inline void one_order(std::string_view w, int q, Scratch &s, Key key,
-                      GeneratedNss *generated = nullptr, std::uint32_t unchanged = 0) {
+                      const GeneratedNss *generated = nullptr) {
     const int n = static_cast<int>(w.size());
-    s.text.resize(static_cast<std::size_t>(n) + 2);
-    s.text[0] = s.text[n + 1] = 0;
-    {
+    if (!generated) {
+        s.text.resize(static_cast<std::size_t>(n) + 2);
+        s.text[0] = s.text[n + 1] = 0;
         std::uint8_t *t = s.text.data() + 1;
         for (int k = q; k < n; ++k) *t++ = static_cast<std::uint8_t>(key(w[k]));
         for (int k = 0; k < q; ++k) *t++ = static_cast<std::uint8_t>(key(w[k]));
@@ -316,10 +333,10 @@ inline void one_order(std::string_view w, int q, Scratch &s, Key key,
     if (budget == 0) build_tables();
     const int half = n / 2;
     const auto m = static_cast<std::uint32_t>(n) + 2;
-    auto &nd = generated ? generated->distance : s.nss_distance;
-    auto &nr = generated ? generated->right_lce : s.nss_rlce;
-    if (!generated || !update_generated_nss(s.text.data(), n, unchanged, *generated))
-        ef_forward(s, m, nd, nr);
+    if (!generated)
+        ef_forward(s, m, s.nss_distance, s.nss_rlce);
+    const auto &nd = generated ? generated->distance : s.nss_distance;
+    const auto &nr = generated ? generated->right_lce : s.nss_rlce;
     ef_backward(s, m, nd, nr,
                 [&](std::uint32_t i, std::uint32_t du, std::uint32_t ru, std::uint32_t lu) {
         const int d = static_cast<int>(du);
@@ -390,29 +407,92 @@ struct Stopwatch {
 
 namespace detail {
 
+inline bool prepare_generated_nss(std::string_view w, Scratch &s,
+                                  std::uint32_t unchanged, GeneratedNss &generated) {
+    const auto n = static_cast<std::uint32_t>(w.size());
+    auto &text = generated.text;
+    text.resize(static_cast<std::size_t>(n) + 2);
+    text.front() = text.back() = 0;
+    std::copy(w.begin() + unchanged, w.end(), text.begin() + 1 + unchanged);
+    if (update_generated_nss(text.data(), n, unchanged, generated))
+        return false;
+    s.text.swap(text);
+    ef_forward(s, n + 2, generated.distance, generated.right_lce);
+    s.text.swap(text);
+    return true;
+}
+
+inline void prepare_prefix_nss(std::string_view w, Scratch &s, std::uint32_t unchanged,
+                               std::uint32_t tail_length, PrefixNss &prefix, GeneratedNss &nss,
+                               bool &rebuilt, bool &fallback) {
+    const auto n = static_cast<std::uint32_t>(w.size());
+    auto &text = nss.text;
+    text.resize(static_cast<std::size_t>(n) + 2);
+    text.front() = text.back() = 0;
+    std::copy(w.begin() + unchanged, w.end(), text.begin() + 1 + unchanged);
+    const auto cut = n > tail_length ? n - tail_length : 1u;
+    const auto sentinel = cut + 1;
+    rebuilt = prefix.length != cut || unchanged < cut;
+    fallback = false;
+    if (rebuilt) {
+        const auto restored = text[sentinel];
+        text[sentinel] = 0;
+        s.text.swap(text);
+        ef_forward(s, cut + 2, nss.distance, nss.right_lce);
+        s.text.swap(text);
+        text[sentinel] = restored;
+        prefix.length = cut;
+        prefix.unresolved.clear();
+        for (std::uint32_t i = 2; i <= cut; ++i) {
+            const auto d = nss.distance[i];
+            if (i + d + nss.right_lce[i] == sentinel)
+                prefix.unresolved.push_back({i, d});
+        }
+        nss.distance.resize(static_cast<std::size_t>(n) + 2);
+        nss.right_lce.resize(static_cast<std::size_t>(n) + 2);
+    }
+
+    // Every other prefix edge ended at a mismatch before the cut. Its NSS
+    // and LCE survive any completion of this prefix, even after a fallback.
+    nss.distance[1] = n;
+    nss.right_lce[1] = 0;
+    std::uint32_t remaining = n;
+    for (const auto &edge : prefix.unresolved) {
+        if (!extend_nss_edge(text.data(), n + 1, edge.position, sentinel,
+                             edge.period, remaining, nss)) {
+            fallback = true;
+            break;
+        }
+    }
+    for (auto i = sentinel; !fallback && i <= n; ++i) {
+        fallback = !extend_nss_edge(text.data(), n + 1, i, i + 1, 1, remaining, nss);
+    }
+    if (fallback) {
+        s.text.swap(text);
+        ef_forward(s, n + 2, nss.distance, nss.right_lce);
+        s.text.swap(text);
+    }
+}
+
 inline void compute_rotations(std::string_view w, Scratch &s, Profile *profile,
-                              GeneratedNss *generated, std::uint32_t unchanged) {
+                              GeneratedNss *generated, bool known_lyndon = false) {
     detail::Stopwatch clock(profile);
     const int n = static_cast<int>(w.size());
     s.indicator.assign((static_cast<std::size_t>(n) + 63) / 64, 0);
     s.runs = s.wraps = s.wrap_chars = s.z_tables = 0;
     if (n == 0) return;
-    if (!generated) {
+    if (!known_lyndon) {
         for (char c : w)
             if (c == 0) throw std::invalid_argument("circular runs require a positive-byte alphabet");
     }
     if (n == 1) {
         s.indicator[0] = 1;
-        if (generated) {
-            generated->distance = {0, 1, 0};
-            generated->right_lce = {0, 0, 0};
-        }
         return;
     }
     clock.lap(Init);
     auto ident = [](char c) { return static_cast<unsigned>(static_cast<unsigned char>(c)); };
     auto complement = [](char c) { return 256u - static_cast<unsigned char>(c); };
-    const int q0 = generated ? 0 : detail::least_rotation(w, ident);
+    const int q0 = known_lyndon ? 0 : detail::least_rotation(w, ident);
     if (q0 < 0) { // w = v^k, k >= 2: every rotation is bordered
         clock.lap(Rotation);
         return;
@@ -421,7 +501,9 @@ inline void compute_rotations(std::string_view w, Scratch &s, Profile *profile,
     clock.lap(Rotation);
     s.diff.assign(static_cast<std::size_t>(n) + 1, 0);
     clock.lap(Init);
-    detail::one_order(w, q0, s, ident, generated, unchanged);
+    if (generated) s.text.swap(generated->text);
+    detail::one_order(w, q0, s, ident, generated);
+    if (generated) s.text.swap(generated->text);
     clock.lap(Order0);
     detail::one_order(w, q1, s, complement);
     clock.lap(Order1);
@@ -438,16 +520,15 @@ inline void compute_rotations(std::string_view w, Scratch &s, Profile *profile,
 // Fills s.indicator (bit r set iff rotation r is unbordered).  `profile`
 // (optional) receives exclusive phase times.
 inline void unbordered_rotations(std::string_view w, Scratch &s, Profile *profile = nullptr) {
-    detail::compute_rotations(w, s, profile, nullptr, 0);
+    detail::compute_rotations(w, s, profile, nullptr);
 }
 
-// Duval traversal over a strictly increasing alphabet of nonzero bytes.
-// Consume the word, its forward-order NSS and s.indicator in the callback.
-// The comparison budget and EF fallback bound work per emitted word to O(length)
-// beyond the generator's traversal. NSS and right LCE reuse O(length) space.
-// Return true from the callback to stop enumeration early.
+namespace detail {
+
+// initial is a Lyndon word of length <= length over alphabet.
 template <typename Fn>
-inline void for_each_lyndon_with_nss(int length, std::string_view alphabet, Scratch &s, Fn &&fn) {
+inline void visit_lyndon_words(int length, std::string_view alphabet, std::string_view initial,
+                               Fn &&fn) {
     if (length <= 0 || length > std::numeric_limits<int>::max() - 2 || alphabet.empty())
         throw std::invalid_argument("invalid Lyndon enumeration length or alphabet");
     std::array<char, 256> successor{};
@@ -459,14 +540,12 @@ inline void for_each_lyndon_with_nss(int length, std::string_view alphabet, Scra
             successor[c] = alphabet[i + 1];
     }
     const auto n = static_cast<std::uint32_t>(length);
-    std::string word(1, alphabet.front());
+    std::string word(initial);
     std::uint32_t unchanged = 0;
-    detail::GeneratedNss nss;
     while (!word.empty()) {
         const auto period = static_cast<std::uint32_t>(word.size());
         if (period == n) {
-            detail::compute_rotations(word, s, nullptr, &nss, unchanged);
-            if (fn(std::string_view(word), LyndonNssView{nss.distance.data() + 1, n}))
+            if (fn(std::string_view(word), unchanged))
                 return;
             unchanged = n;
         }
@@ -480,6 +559,24 @@ inline void for_each_lyndon_with_nss(int length, std::string_view alphabet, Scra
             word.back() = successor[static_cast<unsigned char>(word.back())];
         }
     }
+}
+
+} // namespace detail
+
+// Duval traversal over a strictly increasing alphabet of nonzero bytes.
+// Consume the word, its forward-order NSS and s.indicator in the callback.
+// The comparison budget and EF fallback bound work per emitted word to O(length)
+// beyond the generator's traversal. NSS and right LCE reuse O(length) space.
+// Return true from the callback to stop enumeration early.
+template <typename Fn>
+inline void for_each_lyndon_with_nss(int length, std::string_view alphabet, Scratch &s, Fn &&fn) {
+    detail::GeneratedNss nss;
+    detail::visit_lyndon_words(length, alphabet, alphabet.substr(0, 1),
+                              [&](std::string_view word, std::uint32_t unchanged) {
+        detail::prepare_generated_nss(word, s, unchanged, nss);
+        detail::compute_rotations(word, s, nullptr, &nss, true);
+        return fn(word, LyndonNssView{nss.distance.data() + 1, static_cast<std::uint32_t>(word.size())});
+    });
 }
 
 inline bool is_unbordered(const Scratch &s, int r) {
