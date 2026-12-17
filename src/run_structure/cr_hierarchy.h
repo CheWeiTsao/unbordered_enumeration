@@ -1,10 +1,11 @@
 #pragma once
+#include "cr_head_intervals.h"
 #include "cr_local_delta.h"
 
 namespace cr_delta {
 // See benchmarks/cr_delta/hierarchical_patch.md. Input is a generator stream
 // of Lyndon words. The borrowed bitmap and count are current until next update.
-enum class Stage { full, head, navigate, certify, head_ef, root_ef, parent, leaf };
+enum class Stage { full, head, navigate, certify, head_ef, root_ef, parent, leaf, interval };
 struct NoTrace {
     void operator()(Stage, int = 0, int = 0) const {}
 };
@@ -109,6 +110,14 @@ class Hierarchy {
         : minimum(first), r(override_r ? override_r : threshold(p.n, sigma)), state(p) {}
     template <class Trace = NoTrace>
     int update(Word w, std::uint32_t unchanged, Trace &&trace = Trace{}) {
+        return advance<false>(w, unchanged, trace, nullptr);
+    }
+
+  private:
+    friend class IntervalHierarchy;
+    explicit Hierarchy(Plan p) : minimum(0), r(0), state(p) {}
+    template <bool intervals, class Trace>
+    int advance(Word w, std::uint32_t unchanged, Trace &trace, HeadIntervals *head) {
         const Plan &p = state.cfg;
         if (w.size() != static_cast<std::size_t>(p.n) || unchanged > w.size())
             throw std::invalid_argument("hierarchy input dimensions");
@@ -119,7 +128,12 @@ class Hierarchy {
             trace(Stage::full);
             if (reset) {
                 path.clear();
-                head_safe = state.valid && head_ok(w);
+                if constexpr (intervals) {
+                    head_safe = state.valid && p.h() >= 2 * p.t;
+                    if (head_safe)
+                        head->prepare(w, p);
+                } else
+                    head_safe = state.valid && head_ok(w);
                 trace(Stage::head, int(state.valid), int(state.valid && !head_safe));
                 if (head_safe)
                     descend(w, trace);
@@ -145,12 +159,32 @@ class Hierarchy {
             trace(Stage::root_ef, p.cuts());
         } else {
             ++state.patches;
+            if constexpr (intervals) {
+                if (head->size()) {
+                    const int delta = head->repair(w, state.scratch.indicator);
+                    state.count += delta;
+                    trace(Stage::interval, head->size(), delta);
+                }
+            }
             repair(w, b);
             trace(b == 1 ? Stage::leaf : Stage::parent, 3 * b - 1, b);
         }
         // Never use certificates for the NEW child on the transition into it.
         descend(w, trace);
         return state.count;
+    }
+};
+
+// A separate type prevents changing head policy mid-stream. No r threshold.
+class IntervalHierarchy : private Hierarchy {
+    HeadIntervals head;
+
+  public:
+    using Hierarchy::state;
+    explicit IntervalHierarchy(Plan p) : Hierarchy(p) {}
+    template <class Trace = NoTrace>
+    int update(Word w, std::uint32_t unchanged, Trace &&trace = Trace{}) {
+        return advance<true>(w, unchanged, trace, &head);
     }
 };
 } // namespace cr_delta
