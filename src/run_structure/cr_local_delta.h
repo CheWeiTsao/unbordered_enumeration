@@ -67,6 +67,7 @@ struct IgnoreBlock {
 };
 
 class Engine {
+    friend class Hierarchy; // The layered variant shares this bitmap and its live count.
     std::vector<std::int32_t> z, diff;
     std::vector<std::uint8_t> reverse, window;
     bool valid = false, initialized = false;
