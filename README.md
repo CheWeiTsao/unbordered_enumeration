@@ -6,6 +6,26 @@ where each character is drawn from an alphabet of size \( \sigma \).
 Each unbordered word is represented in an **implicit form**, storing its **Lyndon conjugate** and the corresponding **border correlation function**.  
 The implementation supports multiple algorithms and evaluation modes for analyzing efficiency and compression ratio.
 
+## Full hierarchical circular runs
+
+For a fixed alphabet, this branch enumerates unbordered words of a given
+length `n` in lexicographic order of their Lyndon representatives. Each
+representative and its rotation mask describe a set of answers. Updating this
+borrowed state takes amortized Θ(1) time per representative, or Θ(1/n) per
+represented answer over a complete traversal. Expanding every answer into a
+separate string costs extra.
+
+- [Implementation](src/run_structure/cr_full_hierarchy.h) and [usage example](benchmarks/results/full_hierarchy_2026-12-18/README.md)
+- [Correctness and amortized analysis](benchmarks/CR_SMALL_N_CERTIFICATES.md)
+- [Five-method ARM study](benchmarks/results/full_hierarchy_2026-12-18/report.md) and [all 89 measurements](benchmarks/results/full_hierarchy_2026-12-18/all_points.md)
+
+In the ternary experiment, full hierarchical CR first beat the explicit
+Nielsen implementation at `n = 16` and remained faster at `n = 17`, the
+largest ternary length tested. The crossover depends on the alphabet and
+implementation.
+
+![Five methods and the ternary crossover](benchmarks/results/full_hierarchy_2026-12-18/figures/sigma3.png)
+
 ## Dependencies
 
 The build downloads pinned versions of the following libraries through CPM.cmake:

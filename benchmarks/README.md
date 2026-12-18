@@ -1,5 +1,15 @@
 # Benchmark index
 
+## Complete enumeration with full hierarchical CR
+
+The [five-method ARM study](results/full_hierarchy_2026-12-18/report.md)
+compares explicit Nielsen, optimized LZ, EF + CR, the original interval
+hierarchy and full hierarchical CR. Each measurement covers a complete
+enumeration, including generation. See the [experiment files](results/full_hierarchy_2026-12-18/README.md)
+for verification, certificate counts and phase timings.
+
+## LZ ablation
+
 Run commands from the repository root. The main LZ ablation compares two
 independent changes: **A** replaces full PLCP/LCP/LPF construction with PSV/NSV
 candidates and direct comparisons at phrase starts; **B** shares LP/LS
